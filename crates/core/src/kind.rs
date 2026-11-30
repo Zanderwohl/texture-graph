@@ -163,7 +163,7 @@ pub struct Noise {
     /// repeats every `period / frequency` units, so it tiles the unit cube
     /// when `period == frequency` and both are integral.
     ///
-    /// [`NoiseKernel::Value`] only; a nonzero period on `Simplex` is
+    /// Lattice kernels only ([`NoiseKernel::tiles`]); a nonzero period on `Simplex` is
     /// [`crate::GraphError::PeriodicSimplex`]. Tiled 3D simplex needs a 6D
     /// kernel, which this crate lacks.
     #[serde(default)]
@@ -188,6 +188,11 @@ impl Default for Noise {
 }
 
 /// Implemented in [`crate::noise`] and `noise.wgsl`.
+///
+/// The three cellular kernels read one field: a jittered point in every
+/// lattice cell. Layers that share a seed, frequency and period see the same
+/// cells, so e.g. [`NoiseKernel::CellEdge`] can cut gaps between the cells a
+/// [`NoiseKernel::CellValue`] layer colors.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub enum NoiseKernel {
     /// Gustavson simplex. Cannot tile.
@@ -196,6 +201,21 @@ pub enum NoiseKernel {
     /// Trilinear value noise on an integer lattice, smoothstep weights.
     /// Can tile.
     Value,
+    /// Distance to the nearest cell point (Worley F1), in cells, clamped to
+    /// 1. Can tile.
+    CellDistance,
+    /// Distance to the nearest cell's border, as `F2 - F1` in cells, clamped
+    /// to 1: 0 on the borders, rising toward each cell's point. Can tile.
+    CellEdge,
+    /// One random value per cell, flat across it. Can tile.
+    CellValue,
+}
+
+impl NoiseKernel {
+    /// Whether [`Noise::period`] applies. Simplex has no lattice to wrap.
+    pub fn tiles(self) -> bool {
+        self != NoiseKernel::Simplex
+    }
 }
 
 /// Octave stack. Part of [`Noise`] rather than a separate node because the

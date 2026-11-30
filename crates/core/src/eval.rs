@@ -221,6 +221,9 @@ fn noise_spec(n: &Noise) -> crate::noise::Spec {
         kernel: match n.kernel {
             NoiseKernel::Simplex => crate::noise::Kernel::Simplex,
             NoiseKernel::Value => crate::noise::Kernel::Value,
+            NoiseKernel::CellDistance => crate::noise::Kernel::CellDistance,
+            NoiseKernel::CellEdge => crate::noise::Kernel::CellEdge,
+            NoiseKernel::CellValue => crate::noise::Kernel::CellValue,
         },
         frequency: n.frequency,
         period: n.period,

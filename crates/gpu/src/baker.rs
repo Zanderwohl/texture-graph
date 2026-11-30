@@ -2585,6 +2585,9 @@ fn dispatch_noise(
     let kernel = match n.kernel {
         NoiseKernel::Simplex => 0u32,
         NoiseKernel::Value => 1u32,
+        NoiseKernel::CellDistance => 2u32,
+        NoiseKernel::CellEdge => 3u32,
+        NoiseKernel::CellValue => 4u32,
     };
     let fractal_mode = match n.fractal.mode {
         FractalMode::Standard => 0u32,

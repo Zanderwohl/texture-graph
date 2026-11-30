@@ -8,6 +8,11 @@
 //!   permutation table would visibly differ from the GPU.
 //! - [`Kernel::Value`]: trilinear value noise on an integer lattice, whose
 //!   cell index can wrap at a per-axis period so bakes tile.
+//! - [`Kernel::CellDistance`], [`Kernel::CellEdge`], [`Kernel::CellValue`]:
+//!   cellular (Worley) noise over one jittered point per lattice cell, read
+//!   as the distance to the nearest point, the distance to the cell border
+//!   (`F2 - F1`), or a random value per cell. The cells wrap like the value
+//!   kernel's.
 //!
 //! [`sample`] runs either through the [`Fractal`] octave loop.
 //!
@@ -21,7 +26,11 @@
 //! # Op-order contract
 //!
 //! Only `+ - *`, comparisons, `floor`, `abs`, `min`/`max` and float remainder
-//! appear here, so rounding cannot differ between backends. `fract` is
+//! appear here, so rounding cannot differ between backends. The one
+//! exception is the cellular kernels' final `sqrt`, which WGSL does not
+//! promise to round correctly; it is taken once per sample, after the
+//! nearest points are chosen, so it can move the value by an ulp or so but
+//! never which cell wins. `fract` is
 //! `x - floor(x)` because Rust's `f32::fract` truncates toward zero and
 //! WGSL's does not.
 //!
@@ -55,6 +64,9 @@ pub enum Dims {
 pub enum Kernel {
     Simplex,
     Value,
+    CellDistance,
+    CellEdge,
+    CellValue,
 }
 
 /// Mirrors [`crate::FractalMode`].
@@ -366,6 +378,64 @@ fn value_noise(p: [f32; 3], period: [u32; 3], seed: u32) -> f32 {
     lerp(c0, c1, w[2])
 }
 
+/// Each cell's point lies in the middle `CELL_JITTER` share of the cell on
+/// every axis. Under 1 so the 3-wide neighborhood searched almost never
+/// misses one of the two nearest points; a miss shows as a slight kink in a
+/// cell wall.
+const CELL_JITTER: f32 = 0.8;
+
+/// Seed salts for a cell point's coordinates; the cell's value uses the
+/// bare seed. Arbitrary, and must match the shader's.
+const CELL_SALT: [u32; 3] = [0x68E3_1DA4, 0xB529_7A4D, 0x1B56_C4E9];
+
+/// `(F1, F2, value of the nearest cell)` at `p`, with distances in cells.
+/// Axes past `axes` are ignored (they are 0 in `p`).
+fn cellular(p: [f32; 3], axes: usize, period: [u32; 3], seed: u32) -> (f32, f32, f32) {
+    let base = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
+    let reach = |axis: usize| if axis < axes { 1 } else { 0 };
+    let (mut f1, mut f2, mut value) = (f32::MAX, f32::MAX, 0.0f32);
+    for dz in -reach(2)..=reach(2) {
+        for dy in -reach(1)..=reach(1) {
+            for dx in -reach(0)..=reach(0) {
+                let cell = [base[0] + dx, base[1] + dy, base[2] + dz];
+                let wrapped = [
+                    wrap_cell(cell[0], period[0]),
+                    wrap_cell(cell[1], period[1]),
+                    wrap_cell(cell[2], period[2]),
+                ];
+                let mut d2 = 0.0f32;
+                for axis in 0..axes {
+                    let jitter = hash_to_float01(lattice_hash(wrapped, seed ^ CELL_SALT[axis]));
+                    // `cell - p` first: it's exact for any sample one period
+                    // over, so tiles match bit for bit; `cell + jitter` would
+                    // round differently at each offset.
+                    let d = (cell[axis] as f32 - p[axis]) + (0.5 - 0.5 * CELL_JITTER + CELL_JITTER * jitter);
+                    d2 += d * d;
+                }
+                if d2 < f1 {
+                    f2 = f1;
+                    f1 = d2;
+                    value = hash_to_float01(lattice_hash(wrapped, seed));
+                } else if d2 < f2 {
+                    f2 = d2;
+                }
+            }
+        }
+    }
+    (f1.sqrt(), f2.sqrt(), value)
+}
+
+/// Roughly `[-1, 1]`, from [`cellular`] read as `kernel` says.
+fn cell_noise(kernel: Kernel, p: [f32; 3], axes: usize, period: [u32; 3], seed: u32) -> f32 {
+    let (f1, f2, value) = cellular(p, axes, period, seed);
+    let n = match kernel {
+        Kernel::CellDistance => f1.min(1.0),
+        Kernel::CellEdge => (f2 - f1).min(1.0),
+        _ => value,
+    };
+    n * 2.0 - 1.0
+}
+
 /// Wang hash. Not cryptographic; it only has to make different seeds look
 /// distinct.
 pub fn wang_hash(seed: u32) -> u32 {
@@ -430,6 +500,17 @@ fn octave(
                 seed,
             ),
             Dims::D3 => value_noise([uvw[0] * f, uvw[1] * f, uvw[2] * f], period, seed),
+        },
+        Kernel::CellDistance | Kernel::CellEdge | Kernel::CellValue => match dims {
+            Dims::D1 => cell_noise(kernel, [uvw[0] * f, 0.0, 0.0], 1, [period[0], 0, 0], seed),
+            Dims::D2 => cell_noise(
+                kernel,
+                [uvw[0] * f, uvw[1] * f, 0.0],
+                2,
+                [period[0], period[1], 0],
+                seed,
+            ),
+            Dims::D3 => cell_noise(kernel, [uvw[0] * f, uvw[1] * f, uvw[2] * f], 3, period, seed),
         },
     }
 }
@@ -566,10 +647,12 @@ mod tests {
         }
     }
 
-    /// Checked for both kernels, since they seed differently.
+    const CELLULAR: [Kernel; 3] = [Kernel::CellDistance, Kernel::CellEdge, Kernel::CellValue];
+
+    /// Checked for every kernel, since they seed differently.
     #[test]
     fn the_seed_moves_the_field() {
-        for kernel in [Kernel::Simplex, Kernel::Value] {
+        for kernel in [Kernel::Simplex, Kernel::Value, Kernel::CellDistance, Kernel::CellEdge, Kernel::CellValue] {
             let spec = plain(Dims::D2, kernel, 4.0, true);
             let at = |seed| sample(&spec, seed, [0.3, 0.7, 0.5]);
             assert_ne!(at(0), at(1), "{kernel:?}");
@@ -666,7 +749,7 @@ mod tests {
     /// relies on this.
     #[test]
     fn one_standard_octave_is_the_bare_kernel() {
-        for kernel in [Kernel::Simplex, Kernel::Value] {
+        for kernel in [Kernel::Simplex, Kernel::Value, Kernel::CellEdge] {
             let spec = plain(Dims::D2, kernel, 6.0, true);
             for k in 0..20 {
                 let uvw = [k as f32 * 0.05, 0.41, 0.0];
@@ -702,5 +785,82 @@ mod tests {
         let one = plain(Dims::D2, Kernel::Value, 3.0, true);
         let five = Spec { fractal: Fractal { octaves: 5, ..one.fractal }, ..one };
         assert_ne!(sample(&one, 1, [0.37, 0.61, 0.0]), sample(&five, 1, [0.37, 0.61, 0.0]));
+    }
+
+    #[test]
+    fn the_cellular_kernels_vary_and_stay_in_range() {
+        for kernel in CELLULAR {
+            for dims in [Dims::D1, Dims::D2, Dims::D3] {
+                let spec = plain(dims, kernel, 6.0, true);
+                let mut lo = f32::INFINITY;
+                let mut hi = f32::NEG_INFINITY;
+                for a in 0..40 {
+                    for b in 0..40 {
+                        let (u, v) = (a as f32 / 40.0, b as f32 / 40.0);
+                        let n = sample(&spec, 3, [u, v, u * 0.5 + v * 0.25]);
+                        lo = lo.min(n);
+                        hi = hi.max(n);
+                    }
+                }
+                assert!(lo >= -1.0 && hi <= 1.0, "{kernel:?} {dims:?} out of range: {lo}..{hi}");
+                assert!(hi - lo > 0.8, "{kernel:?} {dims:?} barely varies: {lo}..{hi}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_cellular_kernels_tile_exactly() {
+        for kernel in CELLULAR {
+            for (dims, period) in [(Dims::D1, [8, 0, 0]), (Dims::D2, [8, 8, 0]), (Dims::D3, [8, 8, 8])] {
+                let spec = Spec { period, ..plain(dims, kernel, 8.0, true) };
+                for k in 0..64 {
+                    let uvw = [k as f32 / 64.0, (k as f32 * 3.0) / 64.0, (k as f32 * 7.0) / 64.0];
+                    let here = sample(&spec, 5, uvw);
+                    for axis in 0..3 {
+                        if period[axis] == 0 {
+                            continue;
+                        }
+                        let mut shifted = uvw;
+                        shifted[axis] += 1.0;
+                        assert_eq!(here, sample(&spec, 5, shifted), "{kernel:?} {dims:?} axis {axis} at {uvw:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// With one seed, frequency and period, the kernels agree on the cells:
+    /// the value is flat wherever the border is far, and changes only where
+    /// the edge distance reaches 0.
+    #[test]
+    fn the_cellular_kernels_share_cells() {
+        let at = |kernel, uvw| sample(&plain(Dims::D2, kernel, 5.0, false), 8, uvw);
+        let n = 400;
+        let mut crossings = 0;
+        for k in 0..n {
+            let (a, b) = ([k as f32 / n as f32, 0.37, 0.0], [(k + 1) as f32 / n as f32, 0.37, 0.0]);
+            if at(Kernel::CellValue, a) != at(Kernel::CellValue, b) {
+                crossings += 1;
+                // Two samples a 400th apart straddle a wall, so both are near it.
+                let edge = at(Kernel::CellEdge, a).min(at(Kernel::CellEdge, b));
+                assert!(edge < 0.02, "value changed at {a:?} with the border {edge} away");
+            }
+        }
+        assert!(crossings >= 3, "only {crossings} cell walls in 5 cells' width");
+    }
+
+    #[test]
+    fn cell_distance_is_zero_only_at_points_and_edge_only_at_walls() {
+        let mut min_dist = f32::INFINITY;
+        let mut min_edge = f32::INFINITY;
+        for a in 0..200 {
+            for b in 0..200 {
+                let uvw = [a as f32 / 200.0, b as f32 / 200.0, 0.0];
+                min_dist = min_dist.min(sample(&plain(Dims::D2, Kernel::CellDistance, 4.0, false), 1, uvw));
+                min_edge = min_edge.min(sample(&plain(Dims::D2, Kernel::CellEdge, 4.0, false), 1, uvw));
+            }
+        }
+        assert!(min_dist < 0.02, "never near a cell point: {min_dist}");
+        assert!(min_edge < 0.01, "never near a cell wall: {min_edge}");
     }
 }

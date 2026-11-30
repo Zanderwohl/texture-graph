@@ -8,7 +8,13 @@ use texture_graph_core::{
 pub const DIMS: &[NoiseDims] = &[NoiseDims::D1, NoiseDims::D2, NoiseDims::D3];
 pub const OUTPUTS: &[NoiseOutput] = &[NoiseOutput::Grayscale, NoiseOutput::Color];
 pub const RANGES: &[NoiseRange] = &[NoiseRange::Unsigned, NoiseRange::Signed];
-pub const KERNELS: &[NoiseKernel] = &[NoiseKernel::Simplex, NoiseKernel::Value];
+pub const KERNELS: &[NoiseKernel] = &[
+    NoiseKernel::Simplex,
+    NoiseKernel::Value,
+    NoiseKernel::CellDistance,
+    NoiseKernel::CellEdge,
+    NoiseKernel::CellValue,
+];
 pub const FRACTAL_MODES: &[FractalMode] =
     &[FractalMode::Standard, FractalMode::Turbulence, FractalMode::Ridged];
 
@@ -38,6 +44,9 @@ pub fn kernel(k: NoiseKernel) -> &'static str {
     match k {
         NoiseKernel::Simplex => "simplex",
         NoiseKernel::Value => "value (tileable)",
+        NoiseKernel::CellDistance => "cell distance (tileable)",
+        NoiseKernel::CellEdge => "cell edge (tileable)",
+        NoiseKernel::CellValue => "cell value (tileable)",
     }
 }
 

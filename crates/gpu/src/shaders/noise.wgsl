@@ -5,6 +5,9 @@
 // - Value: trilinear value noise, cell index modulo a per-axis period. The
 //   hash is pure u32, so corners match the CPU bit for bit and a periodic
 //   field tiles exactly.
+// - CellDistance / CellEdge / CellValue: cellular noise over one jittered
+//   point per lattice cell (F1, F2 - F1, or a value per cell), wrapping like
+//   Value.
 //
 // Range mapping and output modes match `eval_noise` in `core::eval`.
 
@@ -23,7 +26,7 @@ struct NoiseParams {
     gain: f32,
     fractal_mode: u32,    // 0=Standard, 1=Turbulence, 2=Ridged
     normalize: u32,       // 0 = raw sum, 1 = divide by the amplitude sum
-    kernel: u32,          // 0=Simplex, 1=Value
+    kernel: u32,          // 0=Simplex, 1=Value, 2=CellDistance, 3=CellEdge, 4=CellValue
     face: u32,            // 0 = plane; k + 1 = cube face k. See sphere.wgsl.
     // Scalars, not a vec2: the Rust layout puts point_map at byte 96.
     _pad1: u32,
@@ -242,6 +245,61 @@ fn value_noise(p: vec3<f32>, period: vec3<u32>, seed: u32) -> f32 {
     return lerp1(c0, c1, w.z);
 }
 
+// Mirrors `core::noise::CELL_JITTER` and `CELL_SALT`.
+const CELL_JITTER: f32 = 0.8;
+const CELL_SALT: array<u32, 3> = array<u32, 3>(0x68E31DA4u, 0xB5297A4Du, 0x1B56C4E9u);
+
+// Twin of `cellular`: (F1, F2, value of the nearest cell), distances in cells.
+fn cellular(p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> vec3<f32> {
+    let base = vec3<i32>(i32(floor(p.x)), i32(floor(p.y)), i32(floor(p.z)));
+    let rx = 1;
+    var ry = 0;
+    var rz = 0;
+    if (axes >= 2u) { ry = 1; }
+    if (axes >= 3u) { rz = 1; }
+    var f1 = 3.40282347e38;
+    var f2 = 3.40282347e38;
+    var value = 0.0;
+    for (var dz = -rz; dz <= rz; dz = dz + 1) {
+        for (var dy = -ry; dy <= ry; dy = dy + 1) {
+            for (var dx = -rx; dx <= rx; dx = dx + 1) {
+                let cell = base + vec3<i32>(dx, dy, dz);
+                let wrapped = vec3<i32>(
+                    wrap_cell(cell.x, period.x),
+                    wrap_cell(cell.y, period.y),
+                    wrap_cell(cell.z, period.z),
+                );
+                var d2 = 0.0;
+                for (var axis = 0u; axis < axes; axis = axis + 1u) {
+                    let jitter = hash_to_float01(lattice_hash(wrapped, seed ^ CELL_SALT[axis]));
+                    let d = (f32(cell[axis]) - p[axis]) + (0.5 - 0.5 * CELL_JITTER + CELL_JITTER * jitter);
+                    d2 = d2 + d * d;
+                }
+                if (d2 < f1) {
+                    f2 = f1;
+                    f1 = d2;
+                    value = hash_to_float01(lattice_hash(wrapped, seed));
+                } else if (d2 < f2) {
+                    f2 = d2;
+                }
+            }
+        }
+    }
+    return vec3<f32>(sqrt(f1), sqrt(f2), value);
+}
+
+// Twin of `cell_noise`.
+fn cell_noise(kernel: u32, p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> f32 {
+    let c = cellular(p, axes, period, seed);
+    var n = c.z;
+    if (kernel == 2u) {
+        n = min(c.x, 1.0);
+    } else if (kernel == 3u) {
+        n = min(c.y - c.x, 1.0);
+    }
+    return n * 2.0 - 1.0;
+}
+
 // Twin of `octave`. The value kernel seeds through the hash, not by
 // translating, so the lattice stays on integers and the period holds.
 fn noise_octave(
@@ -250,6 +308,21 @@ fn noise_octave(
     f: f32,
     period: vec3<u32>,
 ) -> f32 {
+    if (params.kernel >= 2u) {
+        switch params.dims {
+            case 0u: {
+                return cell_noise(params.kernel, vec3<f32>(u * f, 0.0, 0.0), 1u,
+                    vec3<u32>(period.x, 0u, 0u), seed);
+            }
+            case 2u: {
+                return cell_noise(params.kernel, vec3<f32>(u * f, v * f, w * f), 3u, period, seed);
+            }
+            default: {
+                return cell_noise(params.kernel, vec3<f32>(u * f, v * f, 0.0), 2u,
+                    vec3<u32>(period.x, period.y, 0u), seed);
+            }
+        }
+    }
     if (params.kernel == 1u) {
         switch params.dims {
             case 0u: {

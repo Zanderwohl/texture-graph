@@ -90,7 +90,7 @@ pub fn rows_for(kind: &LayerKind) -> Vec<Row> {
                 Row::Param(ParamRow::NoiseFrequency),
                 Row::Param(ParamRow::NoiseSeed),
             ]);
-            if n.kernel == texture_graph_core::NoiseKernel::Value {
+            if n.kernel.tiles() {
                 rows.push(Row::Param(ParamRow::NoisePeriod));
             }
             rows.push(Row::Param(ParamRow::NoiseOctaves));
