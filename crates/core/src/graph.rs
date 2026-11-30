@@ -6,7 +6,7 @@ use thiserror::Error;
 use crate::color::Color;
 use crate::id::LayerId;
 use crate::eval::EvalCtx;
-use crate::kind::{ColorInput, ColorRamp, LayerKind, NoiseKernel, ScalarInput};
+use crate::kind::{ColorInput, ColorRamp, LayerKind, ScalarInput};
 use crate::param::{ParamDecl, ParamUse, ParamValue};
 
 /// A node in the graph. Its canvas position lives in [`Graph::canvases`].
@@ -97,7 +97,7 @@ pub enum GraphError {
     Cycle(LayerId),
     #[error("color ramp must have at least two stops")]
     RampTooFewStops,
-    #[error("a periodic lattice needs the Value kernel; simplex has none to wrap")]
+    #[error("a period needs a lattice kernel (value or cellular); simplex has none to wrap")]
     PeriodicSimplex,
     #[error("no parameter named {0:?} is declared")]
     UnknownParam(String),
@@ -662,7 +662,7 @@ fn validate_kind(kind: &LayerKind) -> Result<(), GraphError> {
         LayerKind::ColorRamp(r) => validate_ramp(r),
         LayerKind::Noise(n) => {
             // Ignoring the period would look tiled here and seam in the consumer.
-            if n.kernel == NoiseKernel::Simplex && n.period != [0; 3] {
+            if !n.kernel.tiles() && n.period != [0; 3] {
                 return Err(GraphError::PeriodicSimplex);
             }
             Ok(())
@@ -674,7 +674,7 @@ fn validate_kind(kind: &LayerKind) -> Result<(), GraphError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::kind::{Map, Mix, BlendMode};
+    use crate::kind::{BlendMode, Map, Mix, NoiseKernel};
     use crate::param::{ParamDecl, ParamKind, ParamValue};
     use crate::color::BlendSpace;
 
@@ -800,6 +800,10 @@ mod tests {
         n.kernel = NoiseKernel::Simplex;
         assert!(g.add_layer("plain simplex", aperiodic).is_ok());
         assert!(g.add_layer("tiling value", value_noise([8, 8, 8])).is_ok());
+        let mut cellular = value_noise([8, 8, 8]);
+        let LayerKind::Noise(n) = &mut cellular else { panic!() };
+        n.kernel = NoiseKernel::CellEdge;
+        assert!(g.add_layer("tiling cells", cellular).is_ok());
     }
 
     #[test]

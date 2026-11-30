@@ -1305,7 +1305,39 @@ fn cpu_and_gpu_noise_agree() {
         period,
         ..plain(dims, range, frequency)
     };
-    let cases: [(&str, Noise); 12] = [
+    let cell = |kernel, dims, frequency, period| Noise {
+        kernel,
+        period,
+        ..plain(dims, NoiseRange::Unsigned, frequency)
+    };
+    let cases: [(&str, Noise); 20] = [
+        ("cell distance D2", cell(NoiseKernel::CellDistance, NoiseDims::D2, 6.0, [0; 3])),
+        ("cell edge D2", cell(NoiseKernel::CellEdge, NoiseDims::D2, 6.0, [0; 3])),
+        ("cell value D2", cell(NoiseKernel::CellValue, NoiseDims::D2, 6.0, [0; 3])),
+        ("cell edge D1", cell(NoiseKernel::CellEdge, NoiseDims::D1, 7.0, [0; 3])),
+        ("cell edge D3", cell(NoiseKernel::CellEdge, NoiseDims::D3, 5.0, [0; 3])),
+        ("cell edge D2 tiling", cell(NoiseKernel::CellEdge, NoiseDims::D2, 8.0, [8, 8, 0])),
+        // Color, because the channels must share cells on both backends.
+        (
+            "cell value color",
+            Noise {
+                output: NoiseOutput::Color,
+                ..cell(NoiseKernel::CellValue, NoiseDims::D2, 6.0, [0; 3])
+            },
+        ),
+        (
+            "cell distance ridged x3 tiling",
+            Noise {
+                fractal: Fractal {
+                    octaves: 3,
+                    lacunarity: 2.0,
+                    gain: 0.5,
+                    mode: FractalMode::Ridged,
+                    normalize: true,
+                },
+                ..cell(NoiseKernel::CellDistance, NoiseDims::D2, 4.0, [4, 4, 0])
+            },
+        ),
         ("simplex D2 unsigned", plain(NoiseDims::D2, NoiseRange::Unsigned, 4.0)),
         ("simplex D2 signed", plain(NoiseDims::D2, NoiseRange::Signed, 9.0)),
         ("simplex D1 unsigned", plain(NoiseDims::D1, NoiseRange::Unsigned, 6.0)),
@@ -1393,11 +1425,14 @@ fn bake_noise_pixels(n: Noise) -> Vec<[u8; 4]> {
 }
 
 #[test]
-fn a_periodic_value_bake_tiles_exactly_on_the_gpu() {
-    let px = bake_noise_pixels(tiling_noise(
-        NoiseKernel::Value,
-        [TILE_PERIOD, TILE_PERIOD, 0],
-    ));
+fn periodic_lattice_bakes_tile_exactly_on_the_gpu() {
+    for kernel in [NoiseKernel::Value, NoiseKernel::CellDistance, NoiseKernel::CellEdge, NoiseKernel::CellValue] {
+        assert_bake_tiles(kernel);
+    }
+}
+
+fn assert_bake_tiles(kernel: NoiseKernel) {
+    let px = bake_noise_pixels(tiling_noise(kernel, [TILE_PERIOD, TILE_PERIOD, 0]));
     let tile = TILE_RES / TILES_ACROSS;
     let mut varied = false;
     for y in 0..tile {
@@ -1412,13 +1447,13 @@ fn a_periodic_value_bake_tiles_exactly_on_the_gpu() {
                     assert_eq!(
                         first,
                         px[(sy * TILE_RES + sx) as usize],
-                        "tile ({tx},{ty}) differs at ({x},{y})"
+                        "{kernel:?}: tile ({tx},{ty}) differs at ({x},{y})"
                     );
                 }
             }
         }
     }
-    assert!(varied, "the field is constant, so tiling proves nothing");
+    assert!(varied, "{kernel:?}: the field is constant, so tiling proves nothing");
 }
 
 /// Without a period the field must not repeat, or the test above proves
@@ -1433,7 +1468,7 @@ fn an_aperiodic_bake_does_not_tile() {
             })
         })
     };
-    for kernel in [NoiseKernel::Simplex, NoiseKernel::Value] {
+    for kernel in [NoiseKernel::Simplex, NoiseKernel::Value, NoiseKernel::CellEdge] {
         let px = bake_noise_pixels(tiling_noise(kernel, [0; 3]));
         assert!(!repeats(&px), "{kernel:?} repeated across a tile boundary");
     }

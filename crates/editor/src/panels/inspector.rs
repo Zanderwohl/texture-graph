@@ -144,8 +144,8 @@ fn noise_widgets(ui: &mut egui::Ui, id: LayerId, n: &mut Noise) -> bool {
         .add(egui::DragValue::new(&mut n.seed_offset).prefix("seed+"))
         .changed();
 
-    // Only the value kernel has a lattice to wrap; simplex rejects a period.
-    if n.kernel == NoiseKernel::Value {
+    // Only the lattice kernels have cells to wrap; simplex rejects a period.
+    if n.kernel.tiles() {
         ui.horizontal(|ui| {
             ui.label("period");
             for p in n.period.iter_mut() {
