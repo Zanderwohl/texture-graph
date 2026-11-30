@@ -163,9 +163,9 @@ pub struct Noise {
     /// repeats every `period / frequency` units, so it tiles the unit cube
     /// when `period == frequency` and both are integral.
     ///
-    /// Lattice kernels only ([`NoiseKernel::tiles`]); a nonzero period on `Simplex` is
-    /// [`crate::GraphError::PeriodicSimplex`]. Tiled 3D simplex needs a 6D
-    /// kernel, which this crate lacks.
+    /// Lattice kernels only ([`NoiseKernel::tiles`]); a nonzero period on
+    /// `Simplex` is [`crate::GraphError::PeriodicSimplex`]. Tiled 3D simplex
+    /// needs a 6D kernel, which this crate lacks.
     #[serde(default)]
     pub period: [u32; 3],
     #[serde(default)]

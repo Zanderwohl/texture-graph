@@ -7,7 +7,8 @@
 //   field tiles exactly.
 // - CellDistance / CellEdge / CellValue: cellular noise over one jittered
 //   point per lattice cell (F1, F2 - F1, or a value per cell), wrapping like
-//   Value.
+//   Value. The points come from the seed without the channel, so the three
+//   channels of a color layer share cells.
 //
 // Range mapping and output modes match `eval_noise` in `core::eval`.
 
@@ -250,7 +251,7 @@ const CELL_JITTER: f32 = 0.8;
 const CELL_SALT: array<u32, 3> = array<u32, 3>(0x68E31DA4u, 0xB5297A4Du, 0x1B56C4E9u);
 
 // Twin of `cellular`: (F1, F2, value of the nearest cell), distances in cells.
-fn cellular(p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> vec3<f32> {
+fn cellular(p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32, channel: u32) -> vec3<f32> {
     let base = vec3<i32>(i32(floor(p.x)), i32(floor(p.y)), i32(floor(p.z)));
     let rx = 1;
     var ry = 0;
@@ -278,7 +279,7 @@ fn cellular(p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> vec3<f32> 
                 if (d2 < f1) {
                     f2 = f1;
                     f1 = d2;
-                    value = hash_to_float01(lattice_hash(wrapped, seed));
+                    value = hash_to_float01(lattice_hash(wrapped, seed + channel));
                 } else if (d2 < f2) {
                     f2 = d2;
                 }
@@ -289,8 +290,9 @@ fn cellular(p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> vec3<f32> 
 }
 
 // Twin of `cell_noise`.
-fn cell_noise(kernel: u32, p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32) -> f32 {
-    let c = cellular(p, axes, period, seed);
+fn cell_noise(kernel: u32, p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32,
+    channel: u32) -> f32 {
+    let c = cellular(p, axes, period, seed, channel);
     var n = c.z;
     if (kernel == 2u) {
         n = min(c.x, 1.0);
@@ -302,9 +304,11 @@ fn cell_noise(kernel: u32, p: vec3<f32>, axes: u32, period: vec3<u32>, seed: u32
 
 // Twin of `octave`. The value kernel seeds through the hash, not by
 // translating, so the lattice stays on integers and the period holds.
+// `octave_seed` excludes the channel.
 fn noise_octave(
     u: f32, v: f32, w: f32,
-    seed: u32,
+    octave_seed: u32,
+    channel: u32,
     f: f32,
     period: vec3<u32>,
 ) -> f32 {
@@ -312,17 +316,19 @@ fn noise_octave(
         switch params.dims {
             case 0u: {
                 return cell_noise(params.kernel, vec3<f32>(u * f, 0.0, 0.0), 1u,
-                    vec3<u32>(period.x, 0u, 0u), seed);
+                    vec3<u32>(period.x, 0u, 0u), octave_seed, channel);
             }
             case 2u: {
-                return cell_noise(params.kernel, vec3<f32>(u * f, v * f, w * f), 3u, period, seed);
+                return cell_noise(params.kernel, vec3<f32>(u * f, v * f, w * f), 3u, period,
+                    octave_seed, channel);
             }
             default: {
                 return cell_noise(params.kernel, vec3<f32>(u * f, v * f, 0.0), 2u,
-                    vec3<u32>(period.x, period.y, 0u), seed);
+                    vec3<u32>(period.x, period.y, 0u), octave_seed, channel);
             }
         }
     }
+    let seed = octave_seed + channel;
     if (params.kernel == 1u) {
         switch params.dims {
             case 0u: {
@@ -377,7 +383,7 @@ fn octave_period(base: vec3<u32>, scale: f32) -> vec3<u32> {
 // Twin of `core::noise::sample`. `extra_seed_offset` is the output
 // channel (0 for grayscale, 0/1/2 for L/C/hue).
 fn sample_noise(u: f32, v: f32, w: f32, extra_seed_offset: u32) -> f32 {
-    let seed = params.seed_base + extra_seed_offset;
+    let seed = params.seed_base;
     let octaves = clamp(params.octaves, 1u, MAX_OCTAVES);
     var frequency = params.frequency;
     var period_scale = 1.0;
@@ -389,6 +395,7 @@ fn sample_noise(u: f32, v: f32, w: f32, extra_seed_offset: u32) -> f32 {
         let r = noise_octave(
             u, v, w,
             seed + i * OCTAVE_SEED_STRIDE,
+            extra_seed_offset,
             frequency,
             octave_period(params.period, period_scale),
         );

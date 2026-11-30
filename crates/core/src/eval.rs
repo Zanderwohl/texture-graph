@@ -244,12 +244,8 @@ fn noise_spec(n: &Noise) -> crate::noise::Spec {
 
 fn eval_noise(n: &Noise, s: Sample, ctx: &EvalCtx) -> Color {
     let spec = noise_spec(n);
-    let sample = |off: u32| -> f32 {
-        crate::noise::sample(
-            &spec,
-            ctx.seed.wrapping_add(n.seed_offset).wrapping_add(off),
-            [s.u, s.v, s.w],
-        )
+    let sample = |channel: u32| -> f32 {
+        crate::noise::sample(&spec, ctx.seed.wrapping_add(n.seed_offset), channel, [s.u, s.v, s.w])
     };
 
     match n.output {
