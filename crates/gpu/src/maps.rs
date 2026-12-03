@@ -164,7 +164,7 @@ impl MaterialMapper {
                 draw(&mut enc, pipeline, &group, &level_view(tex, level, format));
             }
         }
-        ctx.queue.submit([enc.finish()]);
+        ctx.submit(enc.finish());
         log::debug!("material maps size={size} levels={levels}");
         maps
     }

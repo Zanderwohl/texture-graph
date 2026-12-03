@@ -479,7 +479,7 @@ impl Baker {
             );
         }
 
-        self.ctx.queue.submit([encoder.finish()]);
+        self.ctx.submit(encoder.finish());
         log::debug!(
             "bake_previews done layers={} packed={} record+submit={:?}",
             sched.order.len(),
@@ -950,7 +950,7 @@ impl Baker {
             normal_dom,
         );
 
-        self.ctx.queue.submit([encoder.finish()]);
+        self.ctx.submit(encoder.finish());
         let elapsed = t0.elapsed();
         let inter_bytes = (sched.peak_slots as u64) * (size.0 as u64) * (size.1 as u64) * 16;
         log::debug!(
@@ -1013,7 +1013,7 @@ impl Baker {
             &dst.create_view(&wgpu::TextureViewDescriptor::default()),
             eval_ctx,
         )?;
-        self.ctx.queue.submit([encoder.finish()]);
+        self.ctx.submit(encoder.finish());
         log::debug!(
             "bake_scalar {}x{} ({format:?}): layers={} record+submit={:?}",
             size.0,
@@ -1082,7 +1082,7 @@ impl Baker {
                 },
                 wgpu::Extent3d { width: res, height: res, depth_or_array_layers: 1 },
             );
-            self.ctx.queue.submit([encoder.finish()]);
+            self.ctx.submit(encoder.finish());
         }
 
         log::debug!(
@@ -1139,7 +1139,7 @@ impl Baker {
                 &mut encoder, graph, &sched, layer, size, &at, format, &slice_view, eval_ctx,
             )?;
             copy_face(&mut encoder, &slice, &texture, face, k);
-            self.ctx.queue.submit([encoder.finish()]);
+            self.ctx.submit(encoder.finish());
         }
 
         log::debug!(
@@ -1296,7 +1296,7 @@ impl Baker {
                 Domain::UNIT.packed(),
             );
             copy_face(&mut encoder, &slice, &texture, face, k);
-            self.ctx.queue.submit([encoder.finish()]);
+            self.ctx.submit(encoder.finish());
         }
 
         log::debug!(
@@ -1571,7 +1571,7 @@ impl Baker {
                     },
                 );
             }
-            self.ctx.queue.submit([encoder.finish()]);
+            self.ctx.submit(encoder.finish());
             job.next_z = z + 1;
         }
 
