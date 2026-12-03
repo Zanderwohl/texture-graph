@@ -162,7 +162,7 @@ fn copy_to_buffer(
         },
         wgpu::Extent3d { width, height, depth_or_array_layers: depth },
     );
-    ctx.queue.submit([enc.finish()]);
+    ctx.submit(enc.finish());
     (readback, padded_bpr)
 }
 

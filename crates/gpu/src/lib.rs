@@ -24,7 +24,7 @@ pub use baker::{
     BakeError, BakeOutput, Baker, ColorCube, ScalarCube, ScalarFormat, ScalarVolume, SolidBump, VolumeJob,
     VolumeOutput,
 };
-pub use device::DeviceCtx;
+pub use device::{DeviceCtx, SubmitGate};
 pub use maps::{MaterialMapper, MaterialMaps, mip_level_count};
 
 /// What every `Rgba8Unorm` texture this crate makes may also be viewed as.

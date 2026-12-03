@@ -13,9 +13,33 @@ pub struct DeviceCtx {
     pub adapter: Arc<wgpu::Adapter>,
     pub device: Arc<wgpu::Device>,
     pub queue: Arc<wgpu::Queue>,
+    /// Runs around every submission, for a host that must keep the queue quiet at times (Bevy
+    /// configuring a window's surface while a bake submits from another thread fails).
+    submit_gate: Option<SubmitGate>,
 }
 
+/// Called with the submission to run; it must call it exactly once.
+pub type SubmitGate = fn(&mut dyn FnMut());
+
 impl DeviceCtx {
+    /// Every later [`DeviceCtx::submit`] goes through `gate`.
+    pub fn with_submit_gate(mut self, gate: SubmitGate) -> Self {
+        self.submit_gate = Some(gate);
+        self
+    }
+
+    /// Submits on the queue, through the gate if there is one.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) -> wgpu::SubmissionIndex {
+        let mut commands = Some(commands);
+        let mut index = None;
+        let mut run = || index = commands.take().map(|commands| self.queue.submit([commands]));
+        match self.submit_gate {
+            Some(gate) => gate(&mut run),
+            None => run(),
+        }
+        index.unwrap_or_else(|| panic!("a submit gate did not run its submission"))
+    }
+
     /// Wrap handles the caller already owns, e.g. from eframe's
     /// `CreationContext::wgpu_render_state`. No `Instance` is needed.
     pub fn from_shared(
@@ -24,7 +48,7 @@ impl DeviceCtx {
         queue: Arc<wgpu::Queue>,
     ) -> Self {
         log_device("shared", &adapter, &device);
-        Self { adapter, device, queue }
+        Self { adapter, device, queue, submit_gate: None }
     }
 
     /// Picks a high-performance adapter with no surface.
@@ -63,6 +87,7 @@ impl DeviceCtx {
             adapter: Arc::new(adapter),
             device: Arc::new(device),
             queue: Arc::new(queue),
+            submit_gate: None,
         })
     }
 }
@@ -101,3 +126,25 @@ impl std::fmt::Display for DeviceInitError {
 }
 
 impl std::error::Error for DeviceInitError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static PASSED: AtomicUsize = AtomicUsize::new(0);
+
+    fn counting(run: &mut dyn FnMut()) {
+        PASSED.fetch_add(1, Ordering::SeqCst);
+        run();
+    }
+
+    #[test]
+    fn every_submission_goes_through_the_gate() {
+        let Ok(ctx) = pollster::block_on(DeviceCtx::request_headless()) else { return };
+        let ctx = ctx.with_submit_gate(counting);
+        let encoder = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        ctx.submit(encoder.finish());
+        assert_eq!(PASSED.load(Ordering::SeqCst), 1);
+    }
+}

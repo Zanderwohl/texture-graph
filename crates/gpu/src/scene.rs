@@ -414,7 +414,7 @@ impl SceneRenderer {
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
         }
-        ctx.queue.submit([enc.finish()]);
+        ctx.submit(enc.finish());
     }
 }
 
