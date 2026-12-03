@@ -48,6 +48,9 @@ pub struct FileMetadata {
     pub modified: String,
     /// Free-form version string of the writing application.
     pub written_by: String,
+    /// Free-form labels a host may read, such as which of its pickers offer the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 impl TextureGraphFile {
@@ -141,6 +144,7 @@ mod tests {
             authors: vec!["zandy".to_string()],
             modified: "2026-07-17T00:00:00Z".to_string(),
             written_by: "texture-graph-core tests".to_string(),
+            tags: Vec::new(),
         }
     }
 
@@ -223,6 +227,22 @@ mod tests {
             load_from_str(&s).unwrap_err(),
             LoadError::UnsupportedVersion(_)
         ));
+    }
+
+    #[test]
+    fn tags_round_trip_and_are_optional_on_disk() {
+        let untagged =
+            save_to_string(&TextureGraphFile::new(sample_metadata(), Graph::new())).unwrap();
+        assert!(!untagged.contains("tags"), "{untagged}");
+        assert!(load_from_str(&untagged).unwrap().metadata.tags.is_empty());
+
+        let mut metadata = sample_metadata();
+        metadata.tags = vec!["maps".into(), "props".into()];
+        let tagged = save_to_string(&TextureGraphFile::new(metadata, Graph::new())).unwrap();
+        assert_eq!(
+            load_from_str(&tagged).unwrap().metadata.tags,
+            ["maps", "props"]
+        );
     }
 
     #[test]

@@ -9,6 +9,7 @@ pub fn show(ui: &mut egui::Ui, state: &mut UiState) {
                 log::info!("new graph");
                 state.push(EditCmd::Replace(Graph::new()));
                 state.last_loaded_name = None;
+                state.last_loaded_metadata = Default::default();
                 ui.close();
             }
             ui.separator();

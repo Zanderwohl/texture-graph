@@ -17,6 +17,8 @@ pub struct UiState {
     pub renaming: Option<Renaming>,
     /// Prefills the Save dialog. Just the filename on wasm.
     pub last_loaded_name: Option<String>,
+    /// The opened file's metadata, so saving it again keeps its description, authors and tags.
+    pub last_loaded_metadata: texture_graph_core::FileMetadata,
     /// Read by the preview panel to decide whether to re-bake.
     pub dirty: bool,
     /// Bumped by edits that change evaluation. Caches of graph output store
@@ -130,6 +132,7 @@ impl Default for UiState {
             selected: None,
             renaming: None,
             last_loaded_name: None,
+            last_loaded_metadata: Default::default(),
             dirty: false,
             revision: 0,
             dirty_previews: None,

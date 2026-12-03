@@ -21,7 +21,7 @@ pub fn handle_wants_save(graph: &Graph, state: &mut UiState, ctx: &egui::Context
             .unwrap_or_else(|| "untitled".to_string()),
         modified: String::new(),
         written_by: format!("texture-graph-ui {}", env!("CARGO_PKG_VERSION")),
-        ..FileMetadata::default()
+        ..state.last_loaded_metadata.clone()
     };
     let file = TextureGraphFile::new(metadata, graph.clone());
     do_save(state, file, ctx);
@@ -262,6 +262,7 @@ fn apply_loaded(state: &mut UiState, stem: Option<String>, text: &str) {
             if stem.is_some() {
                 state.last_loaded_name = stem;
             }
+            state.last_loaded_metadata = file.metadata;
             state.push(EditCmd::Replace(file.graph));
             state.last_error = None;
         }
