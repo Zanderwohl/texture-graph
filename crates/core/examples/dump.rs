@@ -24,6 +24,7 @@ fn main() {
         authors: vec!["zandy".into()],
         modified: "2026-07-17T00:00:00Z".into(),
         written_by: "dump".into(),
+        tags: Vec::new(),
     };
     print!("{}", save_to_string(&TextureGraphFile::new(meta, g)).unwrap());
 }

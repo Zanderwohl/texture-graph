@@ -83,6 +83,7 @@ fn main() {
             authors: vec![],
             modified: String::new(),
             written_by: "texture-graph-core examples/planets.rs".into(),
+            tags: Vec::new(),
         };
         let path = dir.join(file);
         save_to_path(&TextureGraphFile::new(meta, graph), &path).expect("write graph");

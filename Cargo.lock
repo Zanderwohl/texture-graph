@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "texture-graph-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "palette",
  "ron",
@@ -2606,7 +2606,7 @@ dependencies = [
 
 [[package]]
 name = "texture-graph-editor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "egui",
  "glam",
@@ -2619,7 +2619,7 @@ dependencies = [
 
 [[package]]
 name = "texture-graph-gpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytemuck",
  "env_logger",
@@ -2632,7 +2632,7 @@ dependencies = [
 
 [[package]]
 name = "texture-graph-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "console_error_panic_hook",
  "console_log",
